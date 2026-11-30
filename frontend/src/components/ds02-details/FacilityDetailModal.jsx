@@ -1,11 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { api } from '../../services/api';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
+import { api, getCachedFacilityById, getFacilityById } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 
 const DAYS_NAMES = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă'];
 
 export function FacilityDetailModal({
   facilityId,
+  initialFacility = null,
   isOpen,
   onClose,
   isFavorited,
@@ -13,9 +15,36 @@ export function FacilityDetailModal({
   onDrawRoute
 }) {
   const { isAnon } = useAuth();
-  const [facility, setFacility] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const location = useLocation();
+  const routeStateFacility =
+    location.state?.facility?.id === facilityId ? location.state.facility : null;
+  const candidateFacility = initialFacility || routeStateFacility;
+  const candidateFacilityRef = useRef(candidateFacility);
+
+  const seedFacility = useMemo(() => {
+    if (!isOpen || !facilityId) return null;
+    return getCachedFacilityById(facilityId, candidateFacility);
+  }, [isOpen, facilityId, candidateFacility]);
+
+  const [facility, setFacility] = useState(seedFacility);
+  const [loading, setLoading] = useState(Boolean(isOpen && facilityId && !seedFacility));
+  const [loadError, setLoadError] = useState(null);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
+  const requestIdRef = useRef(0);
+  const facilityRef = useRef(facility);
+
+  useEffect(() => {
+    candidateFacilityRef.current = candidateFacility;
+  }, [candidateFacility]);
+
+  useEffect(() => {
+    facilityRef.current = facility;
+  }, [facility]);
+
+  // Derived active state guarantees 0ms synchronous render with zero stale/skeleton flash
+  const activeFacility = facility && facility.id === facilityId ? facility : seedFacility;
+  const activeError = loadError && loadError.facilityId === facilityId ? loadError : null;
+  const isLoading = Boolean(isOpen && facilityId && !activeFacility && !activeError && loading);
 
   // Form states
   const [proposedNote, setProposedNote] = useState('');
@@ -25,23 +54,78 @@ export function FacilityDetailModal({
   const [validDays, setValidDays] = useState(1);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadDetails = useCallback(async () => {
-    if (!facilityId) return;
-    setLoading(true);
-    try {
-      const data = await api.getFacility(facilityId);
-      setFacility(data);
-    } catch (err) {
-      console.error('Failed to load facility details:', err);
-    } finally {
+  const loadDetails = useCallback(async ({ background = false, force = false } = {}) => {
+    const reqId = ++requestIdRef.current;
+
+    if (!facilityId) {
+      setFacility(null);
+      setLoadError({ facilityId: null, status: 404, message: 'Unitatea solicitată nu a fost găsită.' });
       setLoading(false);
+      return;
+    }
+
+    const seed = background ? null : getCachedFacilityById(facilityId, candidateFacilityRef.current);
+    const hasSeed = Boolean(seed);
+    if (seed) {
+      setFacility((prev) => (prev?.id === facilityId ? prev : seed));
+      setLoadError(null);
+      setLoading(false);
+    } else if (!background && facilityRef.current?.id !== facilityId) {
+      setLoading(true);
+      setLoadError(null);
+      setFacility(null);
+    }
+
+    try {
+      const data = await getFacilityById(facilityId, undefined, { force });
+      if (requestIdRef.current !== reqId) return;
+
+      if (!data || !data.id) {
+        setFacility(null);
+        setLoadError({ facilityId, status: 404, message: 'Unitatea solicitată nu a fost găsită.' });
+      } else {
+        setFacility((prev) => {
+          const fallbackDistance =
+            prev?.id === data.id && prev?.distanceKm != null
+              ? prev.distanceKm
+              : seed?.id === data.id && seed?.distanceKm != null
+                ? seed.distanceKm
+                : data.distanceKm;
+          return fallbackDistance !== undefined ? { ...data, distanceKm: fallbackDistance } : data;
+        });
+        setLoadError(null);
+      }
+    } catch (err) {
+      if (requestIdRef.current !== reqId) return;
+
+      const status = err?.response?.status;
+      const serverMsg = err?.response?.data?.error;
+
+      // If we already rendered cached data, only replace it on explicit 400/404 invalid IDs
+      if ((hasSeed || background || facilityRef.current?.id === facilityId) && status !== 400 && status !== 404) {
+        return;
+      }
+
+      setFacility(null);
+      setLoadError({
+        facilityId,
+        status: status || 500,
+        message:
+          status === 404
+            ? serverMsg || `Unitatea „${facilityId}” nu există în catalog.`
+            : serverMsg || err?.message || 'Nu s-au putut încărca detaliile unității.'
+      });
+    } finally {
+      if (requestIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [facilityId]);
 
   useEffect(() => {
     if (isOpen && facilityId) {
-      loadDetails();
       setFeedbackMsg(null);
+      loadDetails();
     }
   }, [isOpen, facilityId, loadDetails]);
 
@@ -52,7 +136,7 @@ export function FacilityDetailModal({
       const res = await api.confirmCorrection(corrId);
       setFeedbackMsg({ type: 'success', text: res.message || 'Confirmare înregistrată!' });
       window.dispatchEvent(new CustomEvent('p10:corrections-updated'));
-      loadDetails();
+      loadDetails({ background: true, force: true });
     } catch (err) {
       setFeedbackMsg({
         type: 'error',
@@ -63,6 +147,7 @@ export function FacilityDetailModal({
 
   const handleCorrectionSubmit = async (e) => {
     e.preventDefault();
+    if (!activeFacility?.id) return;
     setSubmitting(true);
     setFeedbackMsg(null);
 
@@ -76,7 +161,7 @@ export function FacilityDetailModal({
 
     try {
       const res = await api.submitCorrection({
-        facilityId: facility.id,
+        facilityId: activeFacility.id,
         proposedNote,
         isClosedOverride,
         proposedOpenMin: isClosedOverride ? null : parseMinutes(proposedOpenHour),
@@ -88,7 +173,7 @@ export function FacilityDetailModal({
       setFeedbackMsg({ type: 'success', text: res.message || 'Sesizarea a fost trimisă!' });
       setProposedNote('');
       window.dispatchEvent(new CustomEvent('p10:corrections-updated'));
-      loadDetails();
+      loadDetails({ background: true, force: true });
     } catch (err) {
       setFeedbackMsg({
         type: 'error',
@@ -100,8 +185,10 @@ export function FacilityDetailModal({
   };
 
   const formatScheduleRow = (dayIdx) => {
-    if (!facility?.regularSchedules) return 'Program nespecificat';
-    const dayScheds = facility.regularSchedules.filter((s) => s.dayOfWeek === dayIdx);
+    if (!activeFacility?.regularSchedules) return 'Program nespecificat';
+    const dayScheds = activeFacility.regularSchedules
+      .filter((s) => s.dayOfWeek === dayIdx)
+      .sort((a, b) => a.openMinute - b.openMinute);
     if (dayScheds.length === 0) return 'Închis';
 
     return dayScheds
@@ -163,11 +250,41 @@ export function FacilityDetailModal({
           </button>
         </div>
 
-        {loading || !facility ? (
-          <div style={{ padding: '40px', textAlign: 'center' }}>
+        {isLoading ? (
+          <div style={{ padding: '40px', textAlign: 'center' }} aria-busy="true" aria-label="Se încarcă detaliile unității">
             <div className="skeleton-bar" style={{ width: '60%', height: '24px', margin: '0 auto 16px auto' }} />
             <div className="skeleton-bar" style={{ width: '40%', height: '16px', margin: '0 auto 24px auto' }} />
             <div className="skeleton-bar" style={{ width: '100%', height: '120px', borderRadius: '16px' }} />
+          </div>
+        ) : activeError || !activeFacility ? (
+          <div style={{ padding: '36px 24px', textAlign: 'center' }} role="alert">
+            <div style={{ fontSize: '40px', marginBottom: '12px' }}>
+              {activeError?.status === 404 ? '🔍' : '⚠️'}
+            </div>
+            <h2 style={{ fontSize: 'var(--font-size-lg)', fontWeight: 'var(--font-weight-bold)', margin: '0 0 8px 0' }}>
+              {activeError?.status === 404 ? 'Unitatea nu a fost găsită' : 'Eroare la încărcarea detaliilor'}
+            </h2>
+            <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)', margin: '0 auto 20px auto', maxWidth: '420px' }}>
+              {activeError?.message || 'Nu am putut afișa informațiile pentru această unitate.'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              {activeError?.status !== 404 && (
+                <button
+                  type="button"
+                  className="pill-btn pill-btn-outline"
+                  onClick={() => loadDetails({ force: true })}
+                >
+                  ↻ Reîncearcă
+                </button>
+              )}
+              <button
+                type="button"
+                className="pill-btn pill-btn-primary"
+                onClick={onClose}
+              >
+                ← Înapoi la Explorer
+              </button>
+            </div>
           </div>
         ) : (
           <div>
@@ -177,36 +294,41 @@ export function FacilityDetailModal({
                 <div>
                   <span
                     className="originle-kicker"
-                    style={{ color: facility.type === 'PHARMACY' ? 'var(--color-pharmacy)' : 'var(--color-vet)' }}
+                    style={{ color: activeFacility.type === 'PHARMACY' ? 'var(--color-pharmacy)' : 'var(--color-vet)' }}
                   >
-                    {facility.type === 'PHARMACY' ? '● FARMACIE UMANĂ' : '● UNITATE VET URGENȚĂ'}
+                    {activeFacility.type === 'PHARMACY' ? '● FARMACIE UMANĂ' : '● UNITATE VET URGENȚĂ'}
                   </span>
                   <h1 style={{ fontSize: 'var(--font-size-xl)', fontWeight: 'var(--font-weight-extrabold)', margin: '4px 0 8px 0' }}>
-                    {facility.name}
+                    {activeFacility.name}
                   </h1>
                   <p style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)' }}>
-                    📍 {facility.address}, {facility.city} • Sursă: {facility.sourceName}
+                    📍 {activeFacility.address}, {activeFacility.city} • Sursă: {activeFacility.sourceName}
                   </p>
                   <p style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    ✓ Ultima verificare oficială: {facility.lastVerifiedAt ? new Date(facility.lastVerifiedAt).toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' }) : '21 noiembrie 2026'}
+                    ✓ Ultima verificare oficială: {activeFacility.lastVerifiedAt ? new Date(activeFacility.lastVerifiedAt).toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric' }) : '21 noiembrie 2026'}
                   </p>
                 </div>
 
                 <div>
-                  {facility.status?.isOnCall ? (
+                  {activeFacility.status?.isOnCall ? (
                     <span className="status-badge b-duty">
                       <span className="status-dot-core pulse-dot" style={{ background: 'var(--status-duty-dot)' }} />
-                      DE GARDĂ (NON-STOP)
+                      {activeFacility.status?.label || 'DE GARDĂ (NON-STOP)'}
                     </span>
-                  ) : facility.status?.isOpen ? (
+                  ) : activeFacility.status?.code === 'CLOSING_SOON' ? (
+                    <span className="status-badge b-closing">
+                      <span className="status-dot-core" style={{ background: 'var(--status-closing-dot)' }} />
+                      {activeFacility.status?.label || 'SE ÎNCHIDE ÎN CURÂND'}
+                    </span>
+                  ) : activeFacility.status?.isOpen ? (
                     <span className="status-badge b-open">
                       <span className="status-dot-core" style={{ background: 'var(--status-open-dot)' }} />
-                      DESCHIS ACUM
+                      {activeFacility.status?.label || 'DESCHIS ACUM'}
                     </span>
                   ) : (
                     <span className="status-badge b-closed">
                       <span className="status-dot-core" style={{ background: 'var(--status-closed-dot)' }} />
-                      ÎNCHIS
+                      {activeFacility.status?.label || 'ÎNCHIS'}
                     </span>
                   )}
                 </div>
@@ -214,13 +336,13 @@ export function FacilityDetailModal({
 
               {/* Actions */}
               <div style={{ display: 'flex', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
-                {facility.phone && (
-                  <a href={`tel:${facility.phone}`} className="pill-btn pill-btn-primary">
-                    📞 Apelează: {facility.phone}
+                {activeFacility.phone && (
+                  <a href={`tel:${activeFacility.phone}`} className="pill-btn pill-btn-primary">
+                    📞 Apelează: {activeFacility.phone}
                   </a>
                 )}
                 <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${facility.latitude},${facility.longitude}`}
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${activeFacility.latitude},${activeFacility.longitude}`}
                   target="_blank"
                   rel="noreferrer"
                   className="pill-btn pill-btn-outline"
@@ -231,7 +353,7 @@ export function FacilityDetailModal({
                   type="button"
                   className="pill-btn pill-btn-outline"
                   onClick={() => {
-                    onDrawRoute(facility);
+                    onDrawRoute(activeFacility);
                     onClose();
                   }}
                 >
@@ -240,7 +362,7 @@ export function FacilityDetailModal({
                 <button
                   type="button"
                   className="pill-btn pill-btn-outline"
-                  onClick={() => onToggleFavorite(facility.id)}
+                  onClick={() => onToggleFavorite(activeFacility.id)}
                 >
                   {isFavorited ? '★ În favorite' : '☆ Salvează la favorite'}
                 </button>
@@ -252,7 +374,7 @@ export function FacilityDetailModal({
               {/* Left Column: Weekly Schedule & Services */}
               <div className="originle-card">
                 {/* Active Guard Duty Banner (DutyRotation / C-004) */}
-                {facility.onCallRotations && facility.onCallRotations.length > 0 && (
+                {activeFacility.onCallRotations && activeFacility.onCallRotations.length > 0 && (
                   <div
                     className="originle-card"
                     style={{
@@ -269,7 +391,7 @@ export function FacilityDetailModal({
                         🛡️ ROTAȚIE DE GARDĂ NOCTURNĂ OFICIALĂ (C-004)
                       </span>
                     </div>
-                    {facility.onCallRotations.map((rot) => (
+                    {activeFacility.onCallRotations.map((rot) => (
                       <div key={rot.id} style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-primary)', marginTop: '4px' }}>
                         <div>Perioadă: <strong>{new Date(rot.startsAt).toLocaleDateString('ro-RO')} – {new Date(rot.endsAt).toLocaleDateString('ro-RO')}</strong></div>
                         {rot.onCallPhone && (
@@ -284,13 +406,13 @@ export function FacilityDetailModal({
                 )}
 
                 {/* Holiday Overrides (D-004) */}
-                {facility.holidaySchedules && facility.holidaySchedules.length > 0 && (
+                {activeFacility.holidaySchedules && activeFacility.holidaySchedules.length > 0 && (
                   <div style={{ marginBottom: '16px', padding: '12px 16px', background: 'var(--bg-surface-subtle)', borderRadius: 'var(--radius-md)' }}>
                     <span className="originle-kicker">● EXCEPȚII SĂRBĂTORI LEGALE (D-004)</span>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
-                      {facility.holidaySchedules.map((hol) => (
+                      {activeFacility.holidaySchedules.map((hol) => (
                         <div key={hol.id} style={{ fontSize: 'var(--font-size-xs)', color: 'var(--text-secondary)' }}>
-                          📅 <strong>{new Date(hol.date).toLocaleDateString('ro-RO')}</strong> ({hol.name || 'Sărbătoare'}):{' '}
+                          📅 <strong>{new Date(hol.date).toLocaleDateString('ro-RO')}</strong> ({hol.holidayName || hol.name || 'Sărbătoare'}):{' '}
                           <span style={{ color: hol.isClosed ? 'var(--accent-coral-alert)' : 'var(--status-open-text)', fontWeight: '600' }}>
                             {hol.isClosed ? 'Închis' : `${String(Math.floor(hol.openMinute/60)).padStart(2,'0')}:${String(hol.openMinute%60).padStart(2,'0')} - ${String(Math.floor(hol.closeMinute/60)).padStart(2,'0')}:${String(hol.closeMinute%60).padStart(2,'0')}`}
                           </span>
@@ -326,11 +448,11 @@ export function FacilityDetailModal({
                   </tbody>
                 </table>
 
-                {facility.services && facility.services.length > 0 && (
+                {activeFacility.services && activeFacility.services.length > 0 && (
                   <div>
                     <span className="originle-kicker">● SERVICII DISPONIBILE</span>
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
-                      {facility.services.map((s, idx) => (
+                      {activeFacility.services.map((s, idx) => (
                         <span
                           key={idx}
                           style={{
@@ -376,8 +498,8 @@ export function FacilityDetailModal({
 
                 {/* Existing Corrections List */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px' }}>
-                  {facility.corrections && facility.corrections.length > 0 ? (
-                    facility.corrections.map((corr) => {
+                  {activeFacility.corrections && activeFacility.corrections.length > 0 ? (
+                    activeFacility.corrections.map((corr) => {
                       const required = corr.isClosedOverride ? 4 : 8;
                       const pct = Math.min(100, Math.round((corr.confirmations / required) * 100));
                       return (

@@ -35,6 +35,34 @@ function formatMinutes(totalMin) {
   return `${h}:${m}`;
 }
 
+/**
+ * Normalizes holiday names that may include parenthetical notes (e.g. "Sfântul Andrei (Urgențe ...)")
+ * and combines them with the status prefix without nested parentheses.
+ */
+function formatHolidayStatusLabel(statusText, holidayName) {
+  let clean = String(holidayName || '').trim();
+  if (!clean) return statusText;
+
+  // Flatten any parenthetical segments iteratively so nested parentheses never survive.
+  let previous;
+  do {
+    previous = clean;
+    clean = clean.replace(/\s*\(\s*([^()]*?)\s*\)\s*/g, (_, inner) => {
+      const trimmedInner = inner.trim();
+      return trimmedInner ? ` — ${trimmedInner} ` : ' ';
+    });
+  } while (clean !== previous);
+
+  clean = clean
+    .replace(/[()]/g, '')
+    .replace(/\s*—\s*(?:—\s*)+/g, ' — ')
+    .replace(/^\s*—\s*|\s*—\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return clean ? `${statusText} • ${clean}` : statusText;
+}
+
 export function shouldAutoApproveCorrection(correction) {
   if (!correction) return false;
   const threshold = correction.isClosedOverride ? 4 : 8;
@@ -138,7 +166,7 @@ export function getFacilityStatus(facility, momentInput = new Date()) {
       return {
         isOpen: false,
         code: 'CLOSED',
-        label: `Închis (${holiday.holidayName})`,
+        label: formatHolidayStatusLabel('Închis', holiday.holidayName),
         source: 'HOLIDAY_SCHEDULE',
         isOnCall: false
       };
@@ -150,10 +178,12 @@ export function getFacilityStatus(facility, momentInput = new Date()) {
         return {
           isOpen: true,
           code: minsLeft <= 30 ? 'CLOSING_SOON' : 'OPEN',
-          label:
+          label: formatHolidayStatusLabel(
             minsLeft <= 30
-              ? `Se închide în ${minsLeft} min (${holiday.holidayName})`
-              : `Deschis până la ${formatMinutes(holiday.closeMinute)} (${holiday.holidayName})`,
+              ? `Se închide în ${minsLeft} min`
+              : `Deschis până la ${formatMinutes(holiday.closeMinute)}`,
+            holiday.holidayName
+          ),
           source: 'HOLIDAY_SCHEDULE',
           isOnCall: false
         };
@@ -161,10 +191,12 @@ export function getFacilityStatus(facility, momentInput = new Date()) {
       return {
         isOpen: false,
         code: 'CLOSED',
-        label:
+        label: formatHolidayStatusLabel(
           minuteOfDay < holiday.openMinute
-            ? `Se deschide la ${formatMinutes(holiday.openMinute)} (${holiday.holidayName})`
-            : `Închis (${holiday.holidayName})`,
+            ? `Se deschide la ${formatMinutes(holiday.openMinute)}`
+            : 'Închis',
+          holiday.holidayName
+        ),
         source: 'HOLIDAY_SCHEDULE',
         isOnCall: false
       };

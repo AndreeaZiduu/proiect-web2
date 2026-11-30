@@ -263,6 +263,55 @@ describe('getFacilityStatus - 5 surse de adevăr (Europe/Bucharest)', () => {
     expect(res.label).toContain('Crăciun');
   });
 
+  it('20. Excepție de sărbătoare legală cu paranteze în nume nu generează paranteze imbricate', () => {
+    const vetEmergencyHoliday = {
+      ...basePharmacy,
+      holidaySchedules: [
+        {
+          date: '2026-11-30',
+          holidayName: 'Sfântul Andrei (Urgențe telefonice la 0740 227 766)',
+          isClosed: false,
+          openMinute: 0,
+          closeMinute: 1440
+        }
+      ]
+    };
+    const res = getFacilityStatus(vetEmergencyHoliday, new Date('2026-11-30T14:30:00+02:00'));
+    expect(res.isOpen).toBe(true);
+    expect(res.source).toBe('HOLIDAY_SCHEDULE');
+    expect(res.label).toBe('Deschis până la 00:00 • Sfântul Andrei — Urgențe telefonice la 0740 227 766');
+    expect(res.label).not.toContain('(');
+    expect(res.label).not.toContain(')');
+  });
+
+  it('21. Excepție de sărbătoare cu paranteze multiple/imbricate (închidere în curând / înainte de deschidere / închis)', () => {
+    const fac = {
+      ...basePharmacy,
+      holidaySchedules: [
+        {
+          date: '2026-12-01',
+          holidayName: 'Ziua Națională a României (Program redus (urgențe))',
+          isClosed: false,
+          openMinute: 9 * 60,
+          closeMinute: 13 * 60
+        }
+      ]
+    };
+
+    const beforeOpen = getFacilityStatus(fac, new Date('2026-12-01T08:15:00+02:00'));
+    expect(beforeOpen.isOpen).toBe(false);
+    expect(beforeOpen.label).toBe('Se deschide la 09:00 • Ziua Națională a României — Program redus — urgențe');
+
+    const closingSoon = getFacilityStatus(fac, new Date('2026-12-01T12:45:00+02:00'));
+    expect(closingSoon.isOpen).toBe(true);
+    expect(closingSoon.code).toBe('CLOSING_SOON');
+    expect(closingSoon.label).toBe('Se închide în 15 min • Ziua Națională a României — Program redus — urgențe');
+
+    const afterClose = getFacilityStatus(fac, new Date('2026-12-01T15:00:00+02:00'));
+    expect(afterClose.isOpen).toBe(false);
+    expect(afterClose.label).toBe('Închis • Ziua Națională a României — Program redus — urgențe');
+  });
+
   describe('D-001: Praguri confirmare comunitară (4 voturi pauză / 8 voturi orar general)', () => {
     it('20. Corecție pauză/închidere temporară (isClosedOverride) necesită 4 confirmări pentru auto-aprobare', () => {
       const pauseCorrection = {

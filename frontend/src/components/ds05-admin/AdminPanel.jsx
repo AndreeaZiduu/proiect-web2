@@ -1,6 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+
+const C004_CSV_HEADER = 'facilityId,name,type,city,startDate,endDate,startHour,endHour,onCallPhone,notes';
+const isCsvHeaderLine = (line) => /^facilityid\s*[,;\t]/i.test((line || '').trim());
 
 export function AdminPanel({ onOpenAuthModal }) {
   const { role, isModerator, isAdmin, switchRole } = useAuth();
@@ -23,6 +26,7 @@ export function AdminPanel({ onOpenAuthModal }) {
   const [csvText, setCsvText] = useState('');
   const [csvPreview, setCsvPreview] = useState([]);
   const [importResult, setImportResult] = useState(null);
+  const csvFileInputRef = useRef(null);
 
   const loadData = useCallback(async () => {
     setActionMsg(null);
@@ -159,13 +163,20 @@ export function AdminPanel({ onOpenAuthModal }) {
   // Parse CSV Preview
   const handleCsvChange = (text) => {
     setCsvText(text);
-    const lines = text.trim().split('\n').filter((l) => l.trim().length > 0);
-    if (lines.length <= 1) {
+    setImportResult(null);
+    const lines = text.trim().split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length === 0) {
       setCsvPreview([]);
       return;
     }
 
-    const rows = lines.slice(1).map((line) => {
+    const dataLines = isCsvHeaderLine(lines[0]) ? lines.slice(1) : lines;
+    if (dataLines.length === 0) {
+      setCsvPreview([]);
+      return;
+    }
+
+    const rows = dataLines.map((line) => {
       const parts = line.split(/[,;\t]/).map((p) => p.trim());
       return {
         facilityId: parts[0] || '',
@@ -181,6 +192,32 @@ export function AdminPanel({ onOpenAuthModal }) {
     setCsvPreview(rows);
   };
 
+  const handleCsvFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawContent = typeof reader.result === 'string' ? reader.result : '';
+      const normalized = rawContent.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      const lines = normalized.split('\n');
+      const contentWithoutHeader =
+        lines.length > 0 && lines[0].trimStart().startsWith('facilityId,')
+          ? lines.slice(1).join('\n').trim()
+          : normalized.trim();
+      setActionMsg(null);
+      handleCsvChange(contentWithoutHeader);
+    };
+    reader.onerror = () => {
+      setActionMsg({
+        type: 'error',
+        text: 'Nu s-a putut citi fișierul .csv selectat.'
+      });
+    };
+    reader.readAsText(file, 'UTF-8');
+  };
+
   const handleLoadSampleCsv = () => {
     const sample = `facilityId,name,type,city,startDate,endDate,startHour,endHour,onCallPhone,notes
 fac_polisano_mv,Farmacia Polisano Pharma,PHARMACY,Sibiu,2026-11-21,2026-11-22,08:00,08:00,0269420162,Gardă oficială noapte
@@ -192,7 +229,12 @@ vet_transilvania,Spital Veterinar Transilvania,EMERGENCY_VET,Sibiu,2026-11-21,20
   const handleExecuteImport = async () => {
     if (!csvText.trim()) return;
     try {
-      const res = await api.importRotations(csvText);
+      const lines = csvText.trim().split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const payload =
+        lines.length > 0 && !isCsvHeaderLine(lines[0])
+          ? `${C004_CSV_HEADER}\n${lines.join('\n')}`
+          : csvText;
+      const res = await api.importRotations(payload);
       setImportResult(res);
       setActionMsg({
         type: 'success',
@@ -580,12 +622,26 @@ vet_transilvania,Spital Veterinar Transilvania,EMERGENCY_VET,Sibiu,2026-11-21,20
                 />
 
                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                  <input
+                    ref={csvFileInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    style={{ display: 'none' }}
+                    onChange={handleCsvFileSelect}
+                  />
                   <button
                     type="button"
                     className="pill-btn pill-btn-outline"
                     onClick={handleLoadSampleCsv}
                   >
                     Încarcă date demonstrative
+                  </button>
+                  <button
+                    type="button"
+                    className="pill-btn pill-btn-outline"
+                    onClick={() => csvFileInputRef.current?.click()}
+                  >
+                    📂 Încarcă fișier .csv
                   </button>
                   <button
                     type="button"

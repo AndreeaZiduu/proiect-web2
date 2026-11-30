@@ -132,6 +132,83 @@ function isFacilityOnDutyStatus(status) {
   );
 }
 
+const STREET_PREFIX_TOKENS = new Set([
+  'str', 'strada', 'b', 'dul', 'bdul', 'bd', 'bulevardul', 'bulevard',
+  'calea', 'sos', 'soseaua', 'p', 'ta', 'piata', 'aleea', 'nr', 'bl', 'bloc', 'ap', 'sc'
+]);
+
+const STREET_ABBREVIATION_EXPANSIONS = [
+  [/\bm\s+viteazu\b/g, 'm viteazu mihai viteazu'],
+  [/\bnic\s+iorga\b/g, 'nic iorga nicolae iorga'],
+  [/\bn\s+iorga\b/g, 'n iorga nicolae iorga'],
+  [/\bn\s+balcescu\b/g, 'n balcescu nicolae balcescu'],
+  [/\be\s+a\s+bielz\b/g, 'e a bielz eduard albert bielz'],
+  [/\bgh\s+lazar\b/g, 'gh lazar gheorghe lazar'],
+  [/\bc\s+gusteritei\b/g, 'c gusteritei calea gusteritei']
+];
+
+function normalizeSearchText(str) {
+  if (!str) return '';
+  return String(str)
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[șş]/g, 's')
+    .replace(/[țţ]/g, 't')
+    .replace(/[.\-_,/()]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripStreetPrefixes(normalizedText) {
+  if (!normalizedText) return '';
+  return normalizedText
+    .replace(/\bb\s+dul\b/g, ' ')
+    .replace(/\bp\s+ta\b/g, ' ')
+    .split(' ')
+    .filter((token) => token && !STREET_PREFIX_TOKENS.has(token))
+    .join(' ')
+    .trim();
+}
+
+function expandStreetAbbreviations(normalizedText) {
+  let expanded = normalizedText || '';
+  for (const [pattern, replacement] of STREET_ABBREVIATION_EXPANSIONS) {
+    expanded = expanded.replace(pattern, replacement);
+  }
+  return expanded;
+}
+
+function matchesFacilitySearchQuery(facility, rawQuery) {
+  const normalizedQuery = normalizeSearchText(rawQuery);
+  if (!normalizedQuery) return true;
+
+  const normAddress = normalizeSearchText(facility.address || '');
+  const expandedAddress = expandStreetAbbreviations(normAddress);
+  const strippedAddress = stripStreetPrefixes(expandedAddress);
+  const servicesText = Array.isArray(facility.services)
+    ? facility.services.map((s) => s.serviceName || s.name || s).join(' ')
+    : '';
+
+  const rawText = `${facility.name || ''} ${facility.address || ''} ${facility.city || ''} ${servicesText}`;
+  const target = `${normalizeSearchText(rawText)} ${expandedAddress} ${strippedAddress}`.trim();
+  const targetNoSpaces = target.replace(/\s+/g, '');
+
+  const strippedQuery = stripStreetPrefixes(normalizedQuery);
+  const queriesToCheck = strippedQuery && strippedQuery !== normalizedQuery
+    ? [normalizedQuery, strippedQuery]
+    : [normalizedQuery];
+
+  return queriesToCheck.some((q) => {
+    const qNoSpaces = q.replace(/\s+/g, '');
+    if (target.includes(q) || targetNoSpaces.includes(qNoSpaces)) {
+      return true;
+    }
+    const tokens = q.split(' ').filter(Boolean);
+    return tokens.length > 0 && tokens.every((token) => target.includes(token));
+  });
+}
+
 app.get('/api/facilities', async (req, res) => {
   try {
     const { q, type, city, openNow, onCall, onDuty, lat, lng, at } = req.query;
@@ -146,13 +223,25 @@ app.get('/api/facilities', async (req, res) => {
       where.city = city.trim();
     }
 
-    if (q && q.trim()) {
-      const term = q.trim();
+    const term = q && q.trim() ? q.trim() : '';
+    if (term) {
+      const normalizedTerm = normalizeSearchText(term);
+      const strippedTerm = stripStreetPrefixes(normalizedTerm);
+      const tokenCandidates = (strippedTerm || normalizedTerm)
+        .split(' ')
+        .filter((tok) => tok.length >= 3);
+
       where.OR = [
         { name: { contains: term } },
         { address: { contains: term } },
         { city: { contains: term } },
-        { services: { some: { serviceName: { contains: term } } } }
+        { services: { some: { serviceName: { contains: term } } } },
+        ...tokenCandidates.flatMap((tok) => [
+          { name: { contains: tok } },
+          { address: { contains: tok } },
+          { city: { contains: tok } },
+          { services: { some: { serviceName: { contains: tok } } } }
+        ])
       ];
     }
 
@@ -169,10 +258,14 @@ app.get('/api/facilities', async (req, res) => {
       }
     });
 
+    const matchedFacilities = term
+      ? facilities.filter((fac) => matchesFacilitySearchQuery(fac, term))
+      : facilities;
+
     const userLat = lat !== undefined ? parseFloat(lat) : null;
     const userLng = lng !== undefined ? parseFloat(lng) : null;
 
-    let enriched = facilities.map((fac) => {
+    let enriched = matchedFacilities.map((fac) => {
       const status = getFacilityStatus(fac, moment);
       const isOnDuty = isFacilityOnDutyStatus(status);
       const distanceKm =
@@ -212,22 +305,33 @@ app.get('/api/facilities', async (req, res) => {
   }
 });
 
+const FACILITY_DETAIL_INCLUDE = {
+  services: true,
+  regularSchedules: { orderBy: [{ dayOfWeek: 'asc' }, { openMinute: 'asc' }] },
+  holidaySchedules: { orderBy: { date: 'asc' } },
+  onCallRotations: { orderBy: { startsAt: 'asc' } },
+  corrections: {
+    include: { submittedBy: { select: { name: true } } },
+    orderBy: { createdAt: 'desc' }
+  }
+};
+
 // Detalii unitate + istoric corecții
 app.get('/api/facilities/:id', async (req, res) => {
   try {
+    const rawId = String(req.params.id || '').trim();
+    if (!rawId) {
+      return res.status(400).json({ error: 'Identificator unitate invalid' });
+    }
+
     const moment = req.query.at ? new Date(req.query.at) : new Date();
+    if (Number.isNaN(moment.getTime())) {
+      return res.status(400).json({ error: 'Parametrul de dată este invalid' });
+    }
+
     const facility = await prisma.facility.findUnique({
-      where: { id: req.params.id },
-      include: {
-        services: true,
-        regularSchedules: { orderBy: [{ dayOfWeek: 'asc' }, { openMinute: 'asc' }] },
-        holidaySchedules: { orderBy: { date: 'asc' } },
-        onCallRotations: { orderBy: { startsAt: 'asc' } },
-        corrections: {
-          include: { submittedBy: { select: { name: true } } },
-          orderBy: { createdAt: 'desc' }
-        }
-      }
+      where: { id: rawId },
+      include: FACILITY_DETAIL_INCLUDE
     });
 
     if (!facility) return res.status(404).json({ error: 'Unitatea nu a fost găsită' });
@@ -796,5 +900,9 @@ export { app, prisma, authenticateToken, requireRole, JWT_SECRET };
 if (process.env.NODE_ENV !== 'test') {
   app.listen(PORT, () => {
     console.log(`Serverul backend P10 Sibiu rulează pe http://localhost:${PORT}`);
+    // Warm up Prisma connection pool & relation statements on startup
+    prisma.$connect()
+      .then(() => prisma.facility.findFirst({ include: FACILITY_DETAIL_INCLUDE }))
+      .catch(() => {});
   });
 }
