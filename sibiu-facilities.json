@@ -1,7 +1,7 @@
 [
   {
     "id": "FAC-PHARM-001",
-    "name": "Adefarm Plus",
+    "name": "Farmacia Catena",
     "type": "PHARMACY",
     "typeLabel": "PROGR.PRELUNGIT",
     "city": "Sibiu",
@@ -21,7 +21,7 @@
   },
   {
     "id": "FAC-PHARM-002",
-    "name": "Adefarm Plus",
+    "name": "Farmacia Catena",
     "type": "PHARMACY",
     "typeLabel": "NON STOP",
     "city": "Sibiu",
@@ -41,7 +41,7 @@
   },
   {
     "id": "FAC-PHARM-003",
-    "name": "Adefarm Plus",
+    "name": "Farmacia Catena",
     "type": "PHARMACY",
     "typeLabel": "PROGR.PRELUNGIT",
     "city": "Sibiu",

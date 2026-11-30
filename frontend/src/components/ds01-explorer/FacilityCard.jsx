@@ -1,5 +1,6 @@
-import React, { forwardRef } from 'react';
+import React, { forwardRef, memo, useEffect, useRef } from 'react';
 import { normalizeSearchText } from './ExplorerView';
+import { api } from '../../services/api';
 
 function highlightServiceMatch(serviceName, query) {
   const normQuery = normalizeSearchText(query);
@@ -70,7 +71,7 @@ function highlightServiceMatch(serviceName, query) {
   );
 }
 
-export const FacilityCard = forwardRef(function FacilityCard({
+export const FacilityCard = memo(forwardRef(function FacilityCard({
   facility,
   searchQuery = '',
   matchedServices = [],
@@ -85,6 +86,37 @@ export const FacilityCard = forwardRef(function FacilityCard({
 }, ref) {
   const isPharm = facility.type === 'PHARMACY';
   const status = facility.status || { isOpen: false, code: 'CLOSED', label: 'Închis' };
+  const prefetchTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (prefetchTimerRef.current) {
+        clearTimeout(prefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const schedulePrefetch = () => {
+    if (!facility?.id || prefetchTimerRef.current) return;
+    prefetchTimerRef.current = setTimeout(() => {
+      prefetchTimerRef.current = null;
+      api.prefetchFacility(facility.id);
+    }, 60);
+  };
+
+  const cancelScheduledPrefetch = () => {
+    if (prefetchTimerRef.current) {
+      clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  };
+
+  const prefetchNow = () => {
+    cancelScheduledPrefetch();
+    if (facility?.id) {
+      api.prefetchFacility(facility.id);
+    }
+  };
 
   const getStatusBadge = () => {
     if (status.isOnCall) {
@@ -122,7 +154,8 @@ export const FacilityCard = forwardRef(function FacilityCard({
   return (
     <article
       ref={ref}
-      className={`originle-card ${isSelected ? 'originle-card-selected' : ''}`}
+      data-facility-id={facility.id}
+      className={`originle-card facility-card ${isSelected ? 'originle-card-selected' : ''}`}
       style={{
         borderLeft: `4px solid ${isPharm ? 'var(--color-pharmacy)' : 'var(--color-vet)'}`,
         cursor: 'pointer',
@@ -133,12 +166,14 @@ export const FacilityCard = forwardRef(function FacilityCard({
         outlineOffset: isSelected ? '2px' : '0'
       }}
       onClick={() => onSelect(facility)}
+      onMouseEnter={schedulePrefetch}
+      onMouseLeave={cancelScheduledPrefetch}
     >
       {/* Top Meta: Kicker & Status Badge */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', marginBottom: '8px' }}>
+      <div className="facility-card-header">
         <span
-          className="originle-kicker"
-          style={{ color: isPharm ? 'var(--color-pharmacy)' : 'var(--color-vet)', margin: 0 }}
+          className="originle-kicker facility-card-kicker"
+          style={{ color: isPharm ? 'var(--color-pharmacy)' : 'var(--color-vet)' }}
         >
           {isPharm ? '● FARMACIE UMANĂ' : '● UNITATE VET URGENȚĂ'}
         </span>
@@ -268,6 +303,9 @@ export const FacilityCard = forwardRef(function FacilityCard({
             type="button"
             className="pill-btn pill-btn-outline"
             style={{ padding: '6px 12px', fontSize: '12px' }}
+            onMouseEnter={prefetchNow}
+            onFocus={prefetchNow}
+            onPointerDown={prefetchNow}
             onClick={() => onOpenDetails(facility)}
           >
             Detalii ›
@@ -276,4 +314,4 @@ export const FacilityCard = forwardRef(function FacilityCard({
       </div>
     </article>
   );
-});
+}));

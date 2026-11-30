@@ -41,6 +41,7 @@ model User {
 
 model Facility {
   id             String       @id @default(cuid())
+  normalizedKey  String?      @unique
   name           String
   type           FacilityType
   address        String

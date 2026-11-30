@@ -60,6 +60,17 @@ function readStoredLocationSource() {
   }
 }
 
+const EMPTY_MATCHED_SERVICES = [];
+
+function readInitialUserLocation() {
+  const consent = readStoredConsent();
+  const source = readStoredLocationSource();
+  if (source === 'manual' || consent === 'granted') {
+    return readStoredCoords();
+  }
+  return null;
+}
+
 function sortFacilitiesByOrigin(list, origin) {
   return [...list]
     .map((fac) => ({
@@ -150,28 +161,71 @@ export function getAutocompleteSuggestions(catalogItems, query, limit = 10) {
   return scored.slice(0, limit);
 }
 
+const STREET_PREFIX_TOKENS = new Set([
+  'str', 'strada', 'b', 'dul', 'bdul', 'bd', 'bulevardul', 'bulevard',
+  'calea', 'sos', 'soseaua', 'p', 'ta', 'piata', 'aleea', 'nr', 'bl', 'bloc', 'ap', 'sc'
+]);
+
+const STREET_ABBREVIATION_EXPANSIONS = [
+  [/\bm\s+viteazu\b/g, 'm viteazu mihai viteazu'],
+  [/\bnic\s+iorga\b/g, 'nic iorga nicolae iorga'],
+  [/\bn\s+iorga\b/g, 'n iorga nicolae iorga'],
+  [/\bn\s+balcescu\b/g, 'n balcescu nicolae balcescu'],
+  [/\be\s+a\s+bielz\b/g, 'e a bielz eduard albert bielz'],
+  [/\bgh\s+lazar\b/g, 'gh lazar gheorghe lazar'],
+  [/\bc\s+gusteritei\b/g, 'c gusteritei calea gusteritei']
+];
+
+function stripStreetPrefixes(normalizedText) {
+  if (!normalizedText) return '';
+  return normalizedText
+    .replace(/\bb\s+dul\b/g, ' ')
+    .replace(/\bp\s+ta\b/g, ' ')
+    .split(' ')
+    .filter((token) => token && !STREET_PREFIX_TOKENS.has(token))
+    .join(' ')
+    .trim();
+}
+
+function expandStreetAbbreviations(normalizedText) {
+  let expanded = normalizedText || '';
+  for (const [pattern, replacement] of STREET_ABBREVIATION_EXPANSIONS) {
+    expanded = expanded.replace(pattern, replacement);
+  }
+  return expanded;
+}
+
 /**
  * Checks whether a facility matches a normalized query across name, address, city, and services
+ * (including diacritic-insensitive street matching and ignoring Str. / B-dul prefixes).
  */
-function matchesFacilityQuery(facility, normalizedQuery) {
+export function matchesFacilityQuery(facility, normalizedQuery) {
   if (!normalizedQuery) return true;
 
-  const rawText = `${facility.name || ''} ${facility.address || ''} ${facility.city || ''} ${
-    Array.isArray(facility.services)
-      ? facility.services.map((s) => s.serviceName || s.name || s).join(' ')
-      : ''
-  }`;
-  const target = normalizeSearchText(rawText);
+  const normAddress = normalizeSearchText(facility.address || '');
+  const expandedAddress = expandStreetAbbreviations(normAddress);
+  const strippedAddress = stripStreetPrefixes(expandedAddress);
+  const servicesText = Array.isArray(facility.services)
+    ? facility.services.map((s) => s.serviceName || s.name || s).join(' ')
+    : '';
+
+  const rawText = `${facility.name || ''} ${facility.address || ''} ${facility.city || ''} ${servicesText}`;
+  const target = `${normalizeSearchText(rawText)} ${expandedAddress} ${strippedAddress}`.trim();
   const targetNoSpaces = target.replace(/\s+/g, '');
-  const queryNoSpaces = normalizedQuery.replace(/\s+/g, '');
 
-  if (target.includes(normalizedQuery) || targetNoSpaces.includes(queryNoSpaces)) {
-    return true;
-  }
+  const strippedQuery = stripStreetPrefixes(normalizedQuery);
+  const queriesToCheck = strippedQuery && strippedQuery !== normalizedQuery
+    ? [normalizedQuery, strippedQuery]
+    : [normalizedQuery];
 
-  // Token-based matching (e.g. "dr max" matches when "dr" and "max" are both present)
-  const tokens = normalizedQuery.split(' ').filter(Boolean);
-  return tokens.every((token) => target.includes(token));
+  return queriesToCheck.some((q) => {
+    const qNoSpaces = q.replace(/\s+/g, '');
+    if (target.includes(q) || targetNoSpaces.includes(qNoSpaces)) {
+      return true;
+    }
+    const tokens = q.split(' ').filter(Boolean);
+    return tokens.length > 0 && tokens.every((token) => target.includes(token));
+  });
 }
 
 export function isFacilityOnDuty(facility) {
@@ -246,8 +300,19 @@ export function ExplorerView({
     };
   }, []);
 
-  const [allFacilities, setAllFacilities] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [allFacilities, setAllFacilities] = useState(() => {
+    const cached = api.getCachedFacilities();
+    if (!cached || cached.length === 0) return [];
+    const origin = readInitialUserLocation() || DEFAULT_SIBIU_CENTER;
+    const sorted = sortFacilitiesByOrigin(cached, origin);
+    api.seedFacilities(sorted);
+    return sorted;
+  });
+  const allFacilitiesRef = useRef(allFacilities);
+  useEffect(() => {
+    allFacilitiesRef.current = allFacilities;
+  }, [allFacilities]);
+  const [loading, setLoading] = useState(() => allFacilities.length === 0);
   const [error, setError] = useState(null);
 
   // Initialize filters state from URL on mount
@@ -294,14 +359,7 @@ export function ExplorerView({
 
   // Geolocation consent & active origin (no silent navigator.geolocation call before user consent)
   const [showLocationPrompt, setShowLocationPrompt] = useState(() => readStoredConsent() === null);
-  const [userLocation, setUserLocation] = useState(() => {
-    const consent = readStoredConsent();
-    const source = readStoredLocationSource();
-    if (source === 'manual' || consent === 'granted') {
-      return readStoredCoords();
-    }
-    return null;
-  });
+  const [userLocation, setUserLocation] = useState(readInitialUserLocation);
   const [isRealLocation, setIsRealLocation] = useState(
     () => readStoredConsent() === 'granted' && Boolean(readStoredCoords()) && readStoredLocationSource() !== 'manual'
   );
@@ -327,7 +385,10 @@ export function ExplorerView({
     routeDataRef.current = routeData;
   }, [selectedRouteFacility, routeData]);
 
-  const cardRefs = useRef({});
+  const cardsListRef = useRef(null);
+  const handleSelectCard = useCallback((f) => {
+    setSelectedFacility(f);
+  }, []);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const searchContainerRef = useRef(null);
 
@@ -385,7 +446,12 @@ export function ExplorerView({
         setIsManualLocation(false);
         setIsLocating(false);
         setLocationError(null);
-        setAllFacilities((prev) => (prev.length > 0 ? sortFacilitiesByOrigin(prev, coords) : prev));
+        setAllFacilities((prev) => {
+          if (prev.length === 0) return prev;
+          const sorted = sortFacilitiesByOrigin(prev, coords);
+          api.seedFacilities(sorted);
+          return sorted;
+        });
         recalculateActiveRoute(coords);
       },
       (geoErr) => {
@@ -491,7 +557,12 @@ export function ExplorerView({
     setIsManualLocation(true);
     setIsPickingOrigin(false);
     setLocationError(null);
-    setAllFacilities((prev) => (prev.length > 0 ? sortFacilitiesByOrigin(prev, nextCoords) : prev));
+    setAllFacilities((prev) => {
+      if (prev.length === 0) return prev;
+      const sorted = sortFacilitiesByOrigin(prev, nextCoords);
+      api.seedFacilities(sorted);
+      return sorted;
+    });
     recalculateActiveRoute(nextCoords);
   }, [recalculateActiveRoute]);
 
@@ -558,9 +629,12 @@ export function ExplorerView({
         const distB = b.distanceKm !== null && b.distanceKm !== undefined ? b.distanceKm : 9999;
         return distA - distB;
       });
+      api.seedFacilities(sorted);
       setAllFacilities(sorted);
     } catch (err) {
-      setError(err.message || 'Eroare la preluarea catalogului');
+      if (allFacilitiesRef.current.length === 0) {
+        setError(err.message || 'Eroare la preluarea catalogului');
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         if (onOfflineChange) onOfflineChange(true);
       }
@@ -570,7 +644,7 @@ export function ExplorerView({
   }, [activeOrigin.lat, activeOrigin.lng, onOfflineChange]);
 
   useEffect(() => {
-    fetchFacilities(false);
+    fetchFacilities(allFacilitiesRef.current.length > 0);
     // Auto re-evaluate every 60 seconds silently in the background without UI skeleton flickering
     const interval = setInterval(() => fetchFacilities(true), 60000);
     return () => clearInterval(interval);
@@ -705,7 +779,10 @@ export function ExplorerView({
   const handleSelectFacilityFromMap = (facility) => {
     setSelectedFacility(facility);
     requestAnimationFrame(() => {
-      const cardEl = cardRefs.current[facility.id];
+      const children = cardsListRef.current?.children;
+      const cardEl = children
+        ? Array.from(children).find((el) => el.dataset?.facilityId === facility.id)
+        : null;
       if (cardEl) {
         cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -1064,26 +1141,17 @@ export function ExplorerView({
 
           {/* Real Facilities List */}
           {(!loading || displayedFacilities.length > 0) && !error && displayedFacilities.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div ref={cardsListRef} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               {displayedFacilities.map((fac) => (
                 <FacilityCard
                   key={fac.id}
-                  ref={(el) => {
-                    if (el) {
-                      cardRefs.current[fac.id] = el;
-                    } else {
-                      delete cardRefs.current[fac.id];
-                    }
-                  }}
                   facility={fac}
                   searchQuery={searchQuery}
-                  matchedServices={getMatchingServices(fac, searchQuery)}
+                  matchedServices={searchQuery ? getMatchingServices(fac, searchQuery) : EMPTY_MATCHED_SERVICES}
                   isSelected={selectedFacility?.id === fac.id}
                   isRouteActive={Boolean(routeData && selectedRouteFacility?.id === fac.id)}
                   isFavorited={isFavorited(fac.id)}
-                  onSelect={(f) => {
-                    setSelectedFacility(f);
-                  }}
+                  onSelect={handleSelectCard}
                   onToggleFavorite={onToggleFavorite}
                   onOpenDetails={onOpenDetails}
                   onDrawRoute={handleDrawRoute}
@@ -1107,6 +1175,7 @@ export function ExplorerView({
             isPickingOrigin={isPickingOrigin}
             theme={theme}
             onSelectFacility={handleSelectFacilityFromMap}
+            onOpenDetails={onOpenDetails}
             onPickOrigin={handlePickOriginOnMap}
             onCancelPickOrigin={() => setIsPickingOrigin(false)}
             onClearRoute={handleClearRoute}

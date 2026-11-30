@@ -241,6 +241,9 @@
       padding: var(--space-5);
       transition: all var(--transition-base);
       position: relative;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
     }
 
     .originle-card:hover {
@@ -333,14 +336,21 @@
     /* Semantic Status Badges */
     .status-badge {
       display: inline-flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 6px;
-      padding: 3px 10px;
-      border-radius: var(--radius-full);
+      padding: 4px 10px;
+      border-radius: var(--radius-md);
       font-size: var(--font-size-xs);
       font-weight: var(--font-weight-bold);
       letter-spacing: 0.02em;
-      white-space: nowrap;
+      white-space: normal;
+      line-height: 1.375;
+      text-align: left;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow-wrap: break-word;
+      word-break: normal;
       text-transform: uppercase;
       border: 1px solid transparent;
     }
@@ -374,6 +384,11 @@
       height: 7px;
       border-radius: var(--radius-full);
       display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .status-badge .status-dot-core {
+      margin-top: 4.5px;
     }
 
     /* Buttons (Originle Pill Shapes) */
@@ -783,9 +798,10 @@
     /* 40/60 Split Layout */
     .explorer-grid {
       display: grid;
-      grid-template-columns: 42% 58%;
+      grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
       gap: var(--space-6);
       align-items: start;
+      width: 100%;
     }
 
     .cards-scroll-pane {
@@ -793,6 +809,33 @@
       flex-direction: column;
       gap: var(--space-4);
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .facility-card {
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow-wrap: break-word;
+    }
+
+    .facility-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .facility-card-kicker {
+      white-space: nowrap;
+      flex-shrink: 0;
+      margin: 0;
     }
 
     /* Facility Card (Originle Catalog Style, Screenshot 3) */
@@ -1577,7 +1620,7 @@
       .hotlines-top-grid-4 { grid-template-columns: repeat(2, 1fr); }
       .favorites-catalog-grid { grid-template-columns: repeat(2, 1fr); }
       .sesizari-layout-split { grid-template-columns: 1fr; }
-      .explorer-grid { grid-template-columns: 1fr; }
+      .explorer-grid { grid-template-columns: minmax(0, 1fr); }
       .map-container-pane { display: none; }
       .map-container-pane.mobile-visible { display: block; height: 480px; }
       .cards-scroll-pane.mobile-hidden { display: none; }

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Routes, Route, Navigate, useNavigate, useParams, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Routes, Route, Navigate, Outlet, useNavigate, useParams, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Header } from './components/common/Header';
 import { AuthModal } from './components/common/AuthModal';
@@ -46,6 +46,10 @@ function AppContent() {
   const { role, isModerator, hasEnteredApp, returnToWelcomeScreen } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const locationRef = useRef(location);
+  useEffect(() => {
+    locationRef.current = location;
+  }, [location]);
 
   // Theme: 'light' | 'dark'
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
@@ -161,7 +165,7 @@ function AppContent() {
 
   useEffect(() => {
     syncRemoteData();
-  }, [syncRemoteData, location.pathname]);
+  }, [syncRemoteData]);
 
   useEffect(() => {
     const handleCorrectionsUpdated = () => {
@@ -187,11 +191,18 @@ function AppContent() {
   const handleDrawRouteFromModal = (facility) => {
     setDetailFacility(null);
     setRouteTargetFacility(facility);
-    navigate('/');
+    const currentLoc = locationRef.current;
+    const search = currentLoc.pathname.startsWith('/unitate/') ? currentLoc.search : '';
+    navigate({ pathname: '/', search });
   };
 
   const handleOpenDetails = useCallback((facility) => {
-    navigate(`/unitate/${facility.id}`);
+    const currentLoc = locationRef.current;
+    const search = currentLoc.pathname === '/' ? currentLoc.search : '';
+    navigate(
+      { pathname: `/unitate/${facility.id}`, search },
+      { state: { facility } }
+    );
   }, [navigate]);
 
   const handleClearRouteTarget = useCallback(() => {
@@ -287,17 +298,32 @@ function AppContent() {
           <Route
             path="/"
             element={
-              <ExplorerView
-                theme={theme}
-                favorites={favorites}
-                onToggleFavorite={handleToggleFavorite}
-                onOpenDetails={handleOpenDetails}
-                routeTargetFacility={routeTargetFacility}
-                onClearRouteTarget={handleClearRouteTarget}
-                onOfflineChange={handleOfflineChange}
-              />
+              <>
+                <ExplorerView
+                  theme={theme}
+                  favorites={favorites}
+                  onToggleFavorite={handleToggleFavorite}
+                  onOpenDetails={handleOpenDetails}
+                  routeTargetFacility={routeTargetFacility}
+                  onClearRouteTarget={handleClearRouteTarget}
+                  onOfflineChange={handleOfflineChange}
+                />
+                <Outlet />
+              </>
             }
-          />
+          >
+            <Route index element={null} />
+            <Route
+              path="unitate/:id"
+              element={
+                <FacilityRouteWrapper
+                  favorites={favorites}
+                  onToggleFavorite={handleToggleFavorite}
+                  onDrawRoute={handleDrawRouteFromModal}
+                />
+              }
+            />
+          </Route>
           <Route path="/explorer" element={<Navigate to="/" replace />} />
           <Route path="/urgenta" element={<EmergencyGuideView />} />
           <Route
@@ -314,27 +340,6 @@ function AppContent() {
                 onOpenAuthModal={() => setIsAuthModalOpen(true)}
                 onDrawRoute={handleDrawRouteFromModal}
               />
-            }
-          />
-          <Route
-            path="/unitate/:id"
-            element={
-              <>
-                <ExplorerView
-                  theme={theme}
-                  favorites={favorites}
-                  onToggleFavorite={handleToggleFavorite}
-                  onOpenDetails={handleOpenDetails}
-                  routeTargetFacility={routeTargetFacility}
-                  onClearRouteTarget={handleClearRouteTarget}
-                  onOfflineChange={handleOfflineChange}
-                />
-                <FacilityRouteWrapper
-                  favorites={favorites}
-                  onToggleFavorite={handleToggleFavorite}
-                  onDrawRoute={handleDrawRouteFromModal}
-                />
-              </>
             }
           />
           <Route
@@ -355,6 +360,7 @@ function AppContent() {
       {Boolean(detailFacility) && (
         <FacilityDetailModal
           facilityId={detailFacility?.id}
+          initialFacility={detailFacility}
           isOpen={true}
           onClose={() => setDetailFacility(null)}
           isFavorited={favorites.some((f) => (f.facilityId || f.id) === detailFacility?.id)}
@@ -369,12 +375,22 @@ function AppContent() {
 function FacilityRouteWrapper({ favorites, onToggleFavorite, onDrawRoute }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  const initialFacility = useMemo(() => {
+    const stateCandidate = location.state?.facility?.id === id ? location.state.facility : null;
+    const favMatch = favorites
+      .map((f) => f.facility || f)
+      .find((f) => f?.id === id && f?.name);
+    return api.getCachedFacility(id, stateCandidate || favMatch);
+  }, [id, location.state, favorites]);
 
   return (
     <FacilityDetailModal
       facilityId={id}
+      initialFacility={initialFacility}
       isOpen={true}
-      onClose={() => navigate('/')}
+      onClose={() => navigate({ pathname: '/', search: location.search })}
       isFavorited={favorites.some((f) => (f.facilityId || f.id) === id)}
       onToggleFavorite={onToggleFavorite}
       onDrawRoute={onDrawRoute}

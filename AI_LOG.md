@@ -1139,3 +1139,50 @@ Integritatea a fost re-validată prin `ledger-lint`.
 ## 3. Verificări
 * **Linting Frontend (`npm run lint`):** **0 avertismente, 0 erori** (`oxlint` pe 18 fișiere).
 * **Build Frontend (`npm run build`):** **Compilat cu succes** (`vite build` în 1.98s, `dist/` generat fără erori).
+
+
+# Sesiunea 32 — Buton Direct de Încărcare Fișier `.csv` în Panoul Admin (`AdminPanel.jsx`) (2026-11-28)
+
+## 1. Ce a Cerut Utilizatorul
+1. **Adăugare buton direct de încărcare fișier `.csv` în `frontend/src/components/ds05-admin/AdminPanel.jsx`:**
+   - Lângă butonul `"Încarcă date demonstrative"`, adăugarea unui buton secundar **"📂 Încarcă fișier .csv"** conectat la un `<input type="file" accept=".csv,text/csv" />` ascuns.
+   - La selectarea unui fișier `.csv` de pe disc, citirea acestuia prin `FileReader` (UTF-8), eliminarea liniei de antet dacă începe cu `facilityId,`, popularea câmpului textarea și declanșarea automată a tabelului de previzualizare (`Previzualizare Intrări CSV`) înainte de apăsarea butonului `"Procesează și salvează rotațiile"`.
+2. **Verificare:** Rularea `npm run build --prefix frontend` pentru confirmarea lipsei erorilor de build și actualizarea `AI_LOG.md`.
+
+## 2. Ce S-a Livrat
+* **`frontend/src/components/ds05-admin/AdminPanel.jsx`**:
+  - Adăugat `csvFileInputRef` (`useRef`) și un `<input type="file" accept=".csv,text/csv" />` ascuns lângă butonul `"Încarcă date demonstrative"`, declanșat de butonul secundar `pill-btn pill-btn-outline` **"📂 Încarcă fișier .csv"**.
+  - Implementat handler-ul `handleCsvFileSelect` folosind `FileReader.readAsText(file, 'UTF-8')`, cu normalizare `\r\n` / BOM și eliminare a primei linii dacă începe cu `facilityId,`, urmat de apelul `handleCsvChange`.
+  - Actualizat `handleCsvChange` cu detecție de antet (`isCsvHeaderLine`) astfel încât toate rândurile încărcate fără antet să apară imediat în `Previzualizare Intrări CSV`, și actualizat `handleExecuteImport` să atașeze automat antetul `C-004` la trimiterea către `POST /api/rotations/import` atunci când textul din textarea nu are antet.
+
+## 3. Verificări
+* **Linting Frontend (`npm run lint --prefix frontend`):** **0 avertismente, 0 erori** (`oxlint` pe 18 fișiere).
+* **Build Frontend (`npm run build --prefix frontend`):** **Compilat cu succes** (`vite build` în 3.07s, `frontend/dist/` generat fără erori).
+
+
+# Sesiunea 33 — Deduplicare Unități, Normalizare Nume & Seed Idempotent cu Upsert (2026-11-29)
+
+## 1. Ce a Cerut Utilizatorul
+1. **Deduplicare unități în baza de date & seed (`backend/prisma/seed.js`):**
+   - Identificarea și fuzionarea/ștergerea rândurilor duplicate aflate la aceeași adresă normalizată sau aceleași coordonate (precum `Farmacia CATENA FARMACIE` la `B-dul M.Viteazu nr.15` și `Str. B-dul M.Viteazu 15` / `Str.Râului nr.20` și `Str. Raului nr.20`).
+   - Reasignarea tuturor înregistrărilor asociate (`RegularSchedule`, `HolidaySchedule`, `OnCallRotation`, `Favorite`, `ScheduleCorrection`, `FacilityService`) către ID-ul unității principale păstrate înainte de ștergerea duplicatelor și normalizarea numelor redundante (`"Farmacia CATENA FARMACIE"` -> `"Farmacia Catena"`).
+   - Actualizarea `backend/prisma/seed.js` pentru a folosi `upsert` pe o cheie normalizată (`normalizedKey`), astfel încât rulările repetate ale seed-ului să nu mai creeze duplicate și să nu șteargă datele comunității.
+2. **Verificare:**
+   - Rularea curățării/seed-ului în MySQL pentru confirmarea lipsei duplicatelor.
+   - Rularea `npm test --prefix backend` și `npm run build --prefix frontend`, plus actualizarea `AI_LOG.md`.
+
+## 2. Ce S-a Livrat
+* **`backend/prisma/schema.prisma`:**
+  - Adăugat câmpul `normalizedKey String? @unique` pe modelul `Facility` și regenerat Prisma Client (`npx prisma generate`).
+* **`backend/prisma/seed.js`:**
+  - Adăugați helperii `normalizeFacilityName`, `normalizeStreetAddress`, `buildFacilityNormalizedKey`, `areFacilitiesDuplicates` și `deduplicateFacilityCatalog`.
+  - Implementată funcția `deduplicateDatabaseFacilities(prismaClient)` care grupează duplicatele după tip + nume normalizat + (adresă normalizată sau coordonate <= 50m), reasignează în siguranță relațiile (`RegularSchedule`, `HolidaySchedule`, `OnCallRotation`, `Favorite`, `ScheduleCorrection`, `FacilityService`) către ID-ul principal (eliminând conflictele de cheie unică), șterge duplicatele și actualizează numele și `normalizedKey`.
+  - Înlocuită ștergerea globală `deleteMany()` din `seedDatabase` cu `deduplicateDatabaseFacilities` + `prisma.facility.upsert` pe `normalizedKey` și `prisma.onCallRotation.upsert` pe `(facilityId, startsAt, endsAt)`.
+* **`backend/tests/seed-deduplication.test.js`:**
+  - Adăugate 5 teste automate Vitest care verifică normalizarea numelor, normalizarea adreselor, deduplicarea catalogului (`65` -> `63`), ordinea de reasignare a relațiilor înainte de ștergere și comportamentul `upsert` idempotent.
+
+## 3. Verificări
+* **Sincronizare schemă & Seed MySQL (`npx prisma db push` & `npm run seed --prefix backend`):**
+  - Verificat în baza de date MySQL (`farmacii_sibiu.Facility`): **`63` unități unice**, `0` perechi duplicate (`FAC-PHARM-019` și `FAC-PHARM-022` eliminate), `0` valori `normalizedKey` lipsă/nepotrivite, toate unitățile `"Farmacia CATENA FARMACIE"` normalizate la `"Farmacia Catena"`, iar înregistrările `Favorite` (`1`) și `ScheduleCorrection` (`1`) au fost păstrate.
+* **Teste Backend (`npm test --prefix backend`):** **8 fișiere de test, 61 teste trecute din 61**.
+* **Build Frontend (`npm run build --prefix frontend`):** **Compilat cu succes** (`vite build` în `frontend/dist/`).

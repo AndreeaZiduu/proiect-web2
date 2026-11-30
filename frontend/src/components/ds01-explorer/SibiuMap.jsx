@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
+import { api } from '../../services/api';
 
 const DEFAULT_SIBIU_CENTER = [45.7983, 24.1256]; // Centrul Sibiului
 
@@ -14,6 +15,7 @@ export function SibiuMap({
   isPickingOrigin = false,
   theme = 'light',
   onSelectFacility,
+  onOpenDetails,
   onPickOrigin,
   onCancelPickOrigin,
   onClearRoute
@@ -30,6 +32,7 @@ export function SibiuMap({
   const facilitiesRef = useRef(facilities);
   const isPickingOriginRef = useRef(isPickingOrigin);
   const onPickOriginRef = useRef(onPickOrigin);
+  const onOpenDetailsRef = useRef(onOpenDetails);
 
   useEffect(() => {
     facilitiesRef.current = facilities;
@@ -38,7 +41,8 @@ export function SibiuMap({
   useEffect(() => {
     isPickingOriginRef.current = isPickingOrigin;
     onPickOriginRef.current = onPickOrigin;
-  }, [isPickingOrigin, onPickOrigin]);
+    onOpenDetailsRef.current = onOpenDetails;
+  }, [isPickingOrigin, onPickOrigin, onOpenDetails]);
 
   // Initialize Leaflet map
   useEffect(() => {
@@ -221,11 +225,27 @@ export function SibiuMap({
             ${fac.phone ? `<a href="tel:${fac.phone}" class="pill-btn pill-btn-primary" style="padding: 4px 10px; font-size: 11px; text-decoration: none;">📞 Sună</a>` : ''}
             <a href="${googleMapsUrl}" target="_blank" rel="noreferrer" class="pill-btn pill-btn-outline" style="padding: 4px 10px; font-size: 11px; text-decoration: none;">🗺️ Google Maps</a>
             <a href="${wazeUrl}" target="_blank" rel="noreferrer" class="pill-btn pill-btn-outline" style="padding: 4px 10px; font-size: 11px; text-decoration: none;">🚗 Waze</a>
+            <button type="button" data-open-facility-details="true" class="pill-btn pill-btn-outline" style="padding: 4px 10px; font-size: 11px; cursor: pointer;">Detalii ›</button>
           </div>
         </div>
       `;
 
       marker.bindPopup(popupHtml);
+
+      marker.on('popupopen', (e) => {
+        api.prefetchFacility(fac.id);
+        const popupEl = e?.popup?.getElement();
+        const detailsBtn = popupEl?.querySelector('[data-open-facility-details]');
+        if (detailsBtn) {
+          detailsBtn.onclick = (evt) => {
+            evt.preventDefault();
+            evt.stopPropagation();
+            if (onOpenDetailsRef.current) {
+              onOpenDetailsRef.current(fac);
+            }
+          };
+        }
+      });
 
       marker.on('click', (e) => {
         if (isPickingOriginRef.current && onPickOriginRef.current && e?.latlng) {
