@@ -169,24 +169,7 @@ export function AuthWelcomeScreen({ theme, onToggleTheme }) {
             </button>
           </div>
 
-          <div className="auth-demo-credentials-box">
-            <span className="originle-kicker" style={{ fontSize: '10px', marginBottom: '6px' }}>
-              ● CREDENȚIALE DEMO
-            </span>
-            <div className="auth-demo-cred-row">
-              <span>👤 Utilizator:</span>
-              <code>user@sibiu.ro / Parola123!</code>
-            </div>
-            <div className="auth-demo-cred-row">
-              <span>⚖️ Moderator:</span>
-              <code>moderator@sibiu.ro / Parola123!</code>
-            </div>
-            <div className="auth-demo-cred-row">
-              <span>🛡️ Administrator:</span>
-              <code>admin@sibiu.ro / admin123</code>
-            </div>
-          </div>
-        </div>
+         
       </div>
     </div>
   );
