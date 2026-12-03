@@ -1,32 +1,17 @@
 # SUBMISSION · P10 · Zidu Andreea Maria
-- Live URL: https://proiect-web2-1.onrender.com (frontend)
-- Backend API URL: https://proiect-web2.onrender.com/api
+- Live URL: https://proiect-web2-1.onrender.com (Backend API: https://proiect-web2.onrender.com/api)
 - Repo: https://github.com/AndreeaZiduu/proiect-web2
-- Conturi de test: user@sibiu.ro / Parola123! · moderator@sibiu.ro / Parola123! · admin@sibiu.ro / admin123
-- Rulare locală: docker compose up -d (vezi README.md)
-- Comanda de teste: npm test --prefix backend
-- Date reale / teren: 10 unități verificate în Sibiu (FIELD.md)
-
----
-
-## Descriere & Scop
-<!-- TODO: Adaugă o descriere scurtă a aplicației și a problemei rezolvate (vezi README.md / SPEC.md). -->
-
-## Funcționalități implementate & Fluxuri de test
-<!-- TODO: Listează funcționalitățile principale și pașii de testare pe roluri (ANON, USER, MODERATOR, ADMIN). -->
-
-## Arhitectură & Stack tehnic
-<!-- TODO: Rezumat backend, frontend, bază de date, Status Engine și PWA / offline. -->
-- Variabilă de mediu frontend: `VITE_API_BASE_URL` (exemplu: `https://proiect-web2.onrender.com/api`, conform `frontend/src/services/api.js`)
-
-## Verificare, Teste & Date din teren
-<!-- TODO: Adaugă rezultatele rulării testelor (`npm test --prefix backend`), build/lint și rezumatul verificărilor din `FIELD.md`. -->
-
-## Limitări cunoscute & Out of Scope
-<!-- TODO: Menționează limitele explicite ale proiectului (ex. fără comenzi online/plăți/stocuri live) și eventuale limitări cunoscute. -->
-
-## Capturi de ecran / Demo (opțional)
-<!-- TODO: Adaugă linkuri sau capturi de ecran relevante pentru prezentare. -->
+- Conturi de test (4 roluri din `backend/prisma/seed.js` și `frontend/src/components/auth/AuthWelcomeScreen.jsx`):
+  - `ANON`: vizitator fără cont („Continuă ca Vizitator (fără cont)” pe ecranul de bun venit)
+  - `USER`: `user@sibiu.ro` / `Parola123!`
+  - `MODERATOR`: `moderator@sibiu.ro` / `Parola123!`
+  - `ADMIN`: `admin@sibiu.ro` / `admin123`
+- Rulare locală: `docker compose up -d` (MySQL 8.0 pe portul `3307`), apoi în `backend/`: `npm install && npx prisma db push && npm run seed && npm start` și în `frontend/`: `npm install && npm run dev` (vezi `README.md`)
+- Comanda de teste: `npm test --prefix backend`
+- Sursă date reale / Client: Colegiul Farmaciștilor Sibiu, Colegiul Medicilor Veterinari Sibiu & 10 verificări pe teren în Sibiu (`FIELD.md`)
+- Variabile de mediu:
+  - Backend: `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV` (opțional `PORT`, `APP_TIMEZONE` — vezi `README.md` și `backend/src/server.js`)
+  - Frontend: `VITE_API_BASE_URL` (exemplu: `https://proiect-web2.onrender.com/api`, conform `frontend/src/services/api.js`)
 
 ## Self-check Definition of Done
 
@@ -48,7 +33,7 @@
 ## Ce nu am terminat și de ce
 
 - **Notificări Web Push (VAPID) pentru schimbarea turei de gardă:** Aplicația folosește momentan Service Worker-ul (`frontend/public/sw.js`) exclusiv pentru caching și acces offline, fără abonare Push API (`push` listener) sau gestionare de chei VAPID pe backend (`backend/package.json` nu include `web-push`). În schimb, modificările de program pentru unitățile favorite sunt semnalate direct în interfață prin `GET /api/favorites` (`getFavoriteScheduleNotification` în `backend/src/server.js`) și `FavoritesView.jsx`. Implementarea Web Push necesită persistarea subscripțiilor pe utilizator/dispozitiv și job-uri programate pentru trimiterea notificărilor la schimbarea turelor.
-- **Integrarea API în timp real cu stocurile ERP ale farmaciilor:** În România nu există un API public și interoperabil pentru stocurile farmaceutice în timp real, iar integrările comerciale cu ERP-uri private depășesc scopul proiectului academic P10 (decizia `D-002` și `Q-005` din `docs/agents/`). De aceea, aplicația se concentrează pe disponibilitatea operațională a unităților și pe căutarea după servicii și categorii din catalogul `FacilityService`, fără promisiuni de stoc live.
+- **Sincronizare API live cu stocurile ERP ale farmaciilor:** În România nu există un API public și interoperabil pentru stocurile farmaceutice în timp real, iar integrările comerciale cu ERP-uri private depășesc scopul proiectului academic P10 (decizia `D-002` și `Q-005` din `docs/agents/`). De aceea, aplicația se concentrează pe disponibilitatea operațională a unităților și pe căutarea după servicii și categorii din catalogul `FacilityService`, fără promisiuni de stoc live.
 
 ## Cum verifici twist-ul în 2 minute
 
