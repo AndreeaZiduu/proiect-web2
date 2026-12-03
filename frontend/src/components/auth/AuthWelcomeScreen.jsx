@@ -168,6 +168,9 @@ export function AuthWelcomeScreen({ theme, onToggleTheme }) {
                 : 'Nu ai cont? Înregistrează-te gratuit'}
             </button>
           </div>
-
+           </div>
+         </div>
+       </div>
   );
 
+}
