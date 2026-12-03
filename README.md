@@ -4,6 +4,13 @@ Aplicație web dedicată cetățenilor și deținătorilor de animale din județ
 
 ---
 
+## Live Demo URL
+
+* **Frontend:** https://proiect-web2-1.onrender.com
+* **Backend API:** https://proiect-web2.onrender.com/api
+
+---
+
 ## 1. Scope-ul Complet al Proiectului
 
 ### 1.1. Date și Unitați Reale (Catalog Oficial Sibiu)
