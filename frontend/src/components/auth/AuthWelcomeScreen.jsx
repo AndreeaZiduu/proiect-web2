@@ -169,7 +169,5 @@ export function AuthWelcomeScreen({ theme, onToggleTheme }) {
             </button>
           </div>
 
-         
-      </div>
   );
 
