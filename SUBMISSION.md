@@ -17,29 +17,27 @@
 
 | Item DoD | Status | Dovadă |
 | :--- | :--- | :--- |
-| Lista reală de unități | OK | `sibiu-facilities.json` (65 intrări brute), deduplicate la 63 unități unice din județul Sibiu prin `deduplicateFacilityCatalog` în `backend/prisma/seed.js` (verificat în `backend/tests/seed-deduplication.test.js`) |
-| Verificare pe teren a minim 10 unități | OK | `FIELD.md` — Secțiunea 2 (Observațiile 1–10 verificate pe teren și telefonic în Sibiu, inclusiv corectările Catena / fostă Adefarm Plus din Observațiile 1 și 8) |
-| Geocodate | OK | Câmpurile `latitude` / `longitude` pe `Facility` și `GeocodeCache` în `backend/prisma/schema.prisma`, populate în `backend/prisma/seed.js` (plus `geocodeAddress` în `backend/src/geocode.js`), afișate ca markere Leaflet în `frontend/src/components/ds01-explorer/SibiuMap.jsx` |
-| Program pe zile, telefon și servicii | OK | Modelele `RegularSchedule`, `FacilityService` și câmpul `Facility.phone` în `backend/prisma/schema.prisma`, returnate de `GET /api/facilities/:id` (`backend/src/server.js`) și afișate în `frontend/src/components/ds02-details/FacilityDetailModal.jsx` |
-| Hartă și navigare către unitate | OK | Harta Leaflet și rutarea OSRM (`api.getOsrmRoute` în `frontend/src/services/api.js`) în `frontend/src/components/ds01-explorer/SibiuMap.jsx`, plus link-uri externe Google Maps / Waze în `SibiuMap.jsx` și `frontend/src/components/ds02-details/FacilityDetailModal.jsx` |
-| Rotația de gardă | OK | Modelul `OnCallRotation` (`backend/prisma/schema.prisma`), logica din `backend/src/status.js`, rutele `POST /api/rotations/import` și `POST /api/admin/on-call/import` (`backend/src/server.js`), importul din `frontend/src/components/ds05-admin/AdminPanel.jsx` și filtrul „De Gardă” (`filterOnCall`) în `frontend/src/components/ds01-explorer/ExplorerView.jsx` |
-| Sesizări de la utilizatori | OK | Modelele `ScheduleCorrection` și `ReportConfirmation` (`backend/prisma/schema.prisma`), rutele `POST /api/corrections`, `POST /api/facilities/:id/corrections`, `POST /api/corrections/:id/confirm` și `GET/PATCH /api/moderation/corrections` (`backend/src/server.js`), plus UI-ul din `frontend/src/components/ds06-sesizari/SesizariView.jsx` și `frontend/src/components/ds05-admin/AdminPanel.jsx` |
-| Favorite | OK | Modelul `Favorite` (`backend/prisma/schema.prisma`), rutele `GET /api/favorites` și `POST /api/favorites/:facilityId` (`backend/src/server.js`) și interfața `frontend/src/components/ds04-favorites/FavoritesView.jsx` |
-| Căutare după filtre | OK | Filtrare server-side în `GET /api/facilities` (`backend/src/server.js`: `q`, `type`, `city`, `openNow`, `onCall`/`onDuty`, `lat`/`lng`) și client-side în `frontend/src/components/ds01-explorer/ExplorerView.jsx` (nume, stradă, serviciu/medicament, tip unitate, localitate, „Deschis Acum”, „De Gardă”) |
-| 4 roluri | OK | `enum Role` (`USER`, `MODERATOR`, `ADMIN`) în `backend/prisma/schema.prisma` + `ANON` în `frontend/src/context/AuthContext.jsx` / `frontend/src/components/auth/AuthWelcomeScreen.jsx`, middleware-ul `authenticateToken` și `requireRole` (`backend/src/server.js`, `backend/tests/rbac.test.js`) și conturile din `backend/prisma/seed.js` / `SUBMISSION.md` |
-| Service Worker | OK | `frontend/public/sw.js` și înregistrarea `navigator.serviceWorker.register('/sw.js')` în `frontend/src/main.jsx` pentru acces offline |
-| Importul listei de gardă | OK | Endpoint-urile `POST /api/rotations/import` și `POST /api/admin/on-call/import` (`backend/src/server.js`, testate în `backend/tests/csv-import.test.js`), `api.importRotations` (`frontend/src/services/api.js`) și interfața admin de import/preview CSV din `frontend/src/components/ds05-admin/AdminPanel.jsx` |
+| Lista reală de unități | OK | 63 farmacii și cabinete veterinare din județul Sibiu (`backend/prisma/seed.js`) |
+| Verificare pe teren a minim 10 unități | OK | `FIELD.md` (10 unități verificate fizic în Sibiu) |
+| Geocodate | OK | Coordonate GPS reale pentru fiecare unitate (`backend/prisma/seed.js`) |
+| Program pe zile, telefon și servicii | OK | Orar complet Luni–Duminică, telefon și servicii în baza de date și în pagina de detalii |
+| Hartă și navigare către unitate | OK | Hartă interactivă cu locațiile și buton de traseu/navigare |
+| Rotația de gardă | OK | Calendarul turelor de gardă și filtrul „De Gardă” din aplicație |
+| Sesizări de la utilizatori | OK | Formular de raportare erori și panou de moderare (`POST /api/corrections`) |
+| Favorite | OK | Salvare unități favorite pe cont de utilizator (`/api/favorites`) |
+| Căutare după filtre | OK | Filtrare după nume, stradă, serviciu, localitate, „Deschis Acum” și „De Gardă” |
+| 4 roluri | OK | Vizitator, Utilizator, Moderator și Admin (`backend/prisma/schema.prisma`) |
+| Service Worker | OK | `frontend/public/sw.js` (funcționare în modul offline) |
+| Importul listei de gardă | OK | Încărcare listă gardă din fișier CSV în panoul de admin (`POST /api/rotations/import`) |
 
 ## Ce nu am terminat și de ce
 
-- **Notificări Web Push (VAPID) pentru schimbarea turei de gardă:** Aplicația folosește momentan Service Worker-ul (`frontend/public/sw.js`) exclusiv pentru caching și acces offline, fără abonare Push API (`push` listener) sau gestionare de chei VAPID pe backend (`backend/package.json` nu include `web-push`). În schimb, modificările de program pentru unitățile favorite sunt semnalate direct în interfață prin `GET /api/favorites` (`getFavoriteScheduleNotification` în `backend/src/server.js`) și `FavoritesView.jsx`. Implementarea Web Push necesită persistarea subscripțiilor pe utilizator/dispozitiv și job-uri programate pentru trimiterea notificărilor la schimbarea turelor.
-- **Sincronizare API live cu stocurile ERP ale farmaciilor:** În România nu există un API public și interoperabil pentru stocurile farmaceutice în timp real, iar integrările comerciale cu ERP-uri private depășesc scopul proiectului academic P10 (decizia `D-002` și `Q-005` din `docs/agents/`). De aceea, aplicația se concentrează pe disponibilitatea operațională a unităților și pe căutarea după servicii și categorii din catalogul `FacilityService`, fără promisiuni de stoc live.
+- **Notificări push pe telefon/browser:** Necesită configurare suplimentară pentru abonarea dispozitivelor; în schimb, modificările la unitățile favorite apar direct în aplicație.
+- **Stocuri în timp real:** Farmaciile nu oferă acces public la stocurile lor interne, așa că aplicația afișează serviciile și categoriile disponibile.
 
 ## Cum verifici twist-ul în 2 minute
 
-Deschide aplicația live la [https://proiect-web2-1.onrender.com](https://proiect-web2-1.onrender.com) și parcurge cei 4 pași:
-
-1. **Filtrare în timp real și căutare după stradă:** În ecranul Explorer (`ExplorerView`), apasă alternativ filtrele **„Deschis Acum”** și **„De Gardă”** (evaluate în fusul orar `Europe/Bucharest`) și caută după o stradă din Sibiu (ex. `Mihai Viteazu`), observând actualizarea listei, a numărului de unități și a markerelor pe hartă.
-2. **Verificare unitate din `FIELD.md` și navigare pe hartă:** Selectează **Farmacia Catena** (fostă Adefarm Plus) de pe **B-dul Mihai Viteazu nr. 11, Sibiu** (Observația 1 din `FIELD.md`), deschide modalul de detalii (`FacilityDetailModal`) pentru a verifica programul pe zile, telefonul și serviciile, apoi activează traseul OSRM pe harta Leaflet (`SibiuMap`) sau deschide navigarea externă în Google Maps / Waze.
-3. **Rol ADMIN — import CSV de gardă și moderare sesizări:** Autentifică-te cu `admin@sibiu.ro` / `admin123`, accesează panoul de administrare (`AdminPanel`), încarcă eșantionul CSV de rotație de gardă (`POST /api/rotations/import`) pentru a verifica previzualizarea și importul idempotent, respectiv coada de moderare a sesizărilor (`/api/moderation/corrections`).
-4. **Mod offline prin Service Worker:** După încărcarea inițială a aplicației, activează modul **Offline** din DevTools (`Network -> Offline`), reîncarcă pagina și verifică servirea aplicației prin `frontend/public/sw.js` împreună cu afișarea catalogului salvat local, a favoritelor și a Ghidului de Urgență.
+1. Deschide `https://proiect-web2-1.onrender.com`, apasă **Deschis Acum** / **De Gardă** și caută `Mihai Viteazu`.
+2. Selectează **Farmacia Catena** (B-dul Mihai Viteazu nr. 11) pentru program, telefon și traseu pe hartă.
+3. Intră în cont cu `admin@sibiu.ro` / `admin123` și testează importul CSV de gardă sau aprobarea unei sesizări.
+4. Activează **Offline** în browser (DevTools -> Network -> Offline) și dă refresh pentru a vedea că aplicația rămâne accesibilă.
