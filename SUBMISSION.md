@@ -1,5 +1,6 @@
 # SUBMISSION · P10 · Zidu Andreea Maria
-- Live URL: https://proiect-web2-1.onrender.com (Backend API: https://proiect-web2.onrender.com/api)
+- Live URL: https://proiect-web2-1.onrender.com
+- (Backend API: https://proiect-web2.onrender.com/api)
 - Repo: https://github.com/AndreeaZiduu/proiect-web2
 - Conturi de test (4 roluri din `backend/prisma/seed.js` și `frontend/src/components/auth/AuthWelcomeScreen.jsx`):
   - `ANON`: vizitator fără cont („Continuă ca Vizitator (fără cont)” pe ecranul de bun venit)
