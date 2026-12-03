@@ -84,8 +84,6 @@ export function AuthProvider({ children }) {
 throw new Error('Autentificarea demo rapidă este dezactivată. Folosește formularul cu email și parolă.');
     };
 
-    const cred = credentials[targetRole];
-   
 
   return (
     <AuthContext.Provider
