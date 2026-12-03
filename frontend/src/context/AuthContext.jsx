@@ -81,11 +81,7 @@ export function AuthProvider({ children }) {
       continueAsVisitor();
       return;
     }
-
-    const credentials = {
-      USER: { email: 'user@sibiu.ro', password: 'Parola123!', name: 'Utilizator Test' },
-      MODERATOR: { email: 'moderator@sibiu.ro', password: 'Parola123!', name: 'Moderator Sibiu' },
-      ADMIN: { email: 'admin@sibiu.ro', password: 'Parola123!', name: 'Admin Sibiu' }
+throw new Error('Autentificarea demo rapidă este dezactivată. Folosește formularul cu email și parolă.');
     };
 
     const cred = credentials[targetRole];
