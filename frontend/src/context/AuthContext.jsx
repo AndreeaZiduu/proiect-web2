@@ -85,29 +85,7 @@ throw new Error('Autentificarea demo rapidă este dezactivată. Folosește formu
     };
 
     const cred = credentials[targetRole];
-    if (!cred) return;
-
-    try {
-      await login(cred.email, cred.password);
-    } catch {
-      // In case password was admin123 or database is seeding, fallback to second password or local mock
-      try {
-        if (targetRole === 'ADMIN') {
-          await login('admin@sibiu.ro', 'admin123');
-          return;
-        }
-      } catch {
-        // Fallback for offline demo mode
-      }
-      const mockUser = { id: `demo-${targetRole.toLowerCase()}`, email: cred.email, name: cred.name, role: targetRole };
-      const mockToken = `demo-token-${targetRole.toLowerCase()}`;
-      setToken(mockToken);
-      setUser(mockUser);
-      localStorage.setItem('token', mockToken);
-      localStorage.setItem('user', JSON.stringify(mockUser));
-      markSessionEntered();
-    }
-  };
+   
 
   return (
     <AuthContext.Provider
